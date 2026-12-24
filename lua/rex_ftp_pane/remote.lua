@@ -242,6 +242,7 @@ function M.list(st, dir, keep_msg)
       if c.cwd ~= dir then
         st.ui.browse = nil
         st.ui.filter = nil
+        st.ui.came_from = U.child_toward(dir, c.cwd)
       end
       c.cwd = dir
       c.entries = lftp.parse_list(r.out)

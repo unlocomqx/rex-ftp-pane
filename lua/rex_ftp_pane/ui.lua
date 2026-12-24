@@ -119,8 +119,8 @@ end
 
 ---------------------------------------------------------------- selection
 
-local function new_sel()
-  return { set = {}, top = 1 }
+local function new_sel(id)
+  return { set = id and { [id] = true } or {}, cursor = id, anchor = id, follow = id ~= nil, top = 1 }
 end
 
 local function index_of(rows, id)
@@ -795,7 +795,7 @@ local function pick_go(st, dir)
     end
     p.loading, p.err = false, err
     if not err then
-      p.cwd, p.dirs, p.sel = dir, dirs, new_sel()
+      p.cwd, p.dirs, p.sel = dir, dirs, new_sel(U.child_toward(dir, p.cwd))
     end
   end)
 end
@@ -1365,7 +1365,9 @@ end
 local function draw_browse(st, frame)
   local c, ui = st.conn, st.ui
   local h = c.h
-  ui.browse = ui.browse or new_sel()
+  if not ui.browse then
+    ui.browse, ui.came_from = new_sel(ui.came_from), nil
+  end
   local s = ui.browse
   local rows, sort = file_rows(st)
   prune(s, rows)

@@ -58,6 +58,14 @@ function M.parent(p)
   return up == "" and "/" or up
 end
 
+-- The entry of `dir` that leads to `path`, or nil when `path` isn't below it.
+function M.child_toward(dir, path)
+  local root = dir:sub(-1) == "/" and dir or dir .. "/"
+  if path:sub(1, #root) == root then
+    return path:sub(#root + 1):match("^[^/]+")
+  end
+end
+
 -- A typed address: absolute, ~-relative or relative to `cwd`; "." and ".." folded.
 function M.resolve(cwd, input)
   local p = M.trim(input)

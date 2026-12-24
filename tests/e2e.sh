@@ -101,6 +101,11 @@ keys y
 until_ok "deletes" "! docker exec $name test -d '/home/demo$remote/new \"dir\" é'"
 is "delete finished" "$idle and (.entries | length) == 3"
 
+r block call -b "$B" go_to '{"path":"sub"}' >/dev/null
+is "opens a folder" "$idle and .cwd == \"$remote/sub\""
+keys backspace
+is "going up selects the folder you left" "$idle and .cwd == \"$remote\" and .selected == [\"sub\"]"
+
 text D
 until_ok "downloads all" "[ -f '$E/local/sub/d.txt' ] && [ -f '$E/local/b c.txt' ]"
 is "download finished" "$idle"
