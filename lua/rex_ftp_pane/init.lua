@@ -1,7 +1,8 @@
 local M = {}
 
 -- opts.open: a program and arguments that open a file, such as { "zed" }.
--- Without it, files open in $VISUAL, $EDITOR or vi in a split.
+-- Without it, files open in $VISUAL, $EDITOR or vi in a split. What the user
+-- picks in the panel wins over this.
 function M.setup(opts)
   if not rex.plugin then
     return

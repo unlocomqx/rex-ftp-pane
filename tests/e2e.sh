@@ -108,6 +108,21 @@ is "going up selects the folder you left" "$idle and .cwd == \"$remote\" and .se
 text D
 until_ok "downloads all" "[ -f '$E/local/sub/d.txt' ] && [ -f '$E/local/b c.txt' ]"
 is "download finished" "$idle"
+text ,
+is "opens settings" '.screen == "settings"'
+keys enter
+text a
+keys ctrl+u
+text "/usr/bin/touch '$E/chosen here'"
+keys enter
+is "saves what opens files" '.tone == "success" and (.message | startswith("Files open with"))'
+keys down enter
+until_ok "saves a default for new hosts" "jq -e '.new_auto == true' '$E/data/data.json'"
+keys esc
+is "leaves settings" '.screen == "browse"'
+keys g j enter
+until_ok "opens files with it" "[ -f '$E/chosen here' ]"
+is "opened again" "$idle"
 r config reload >/dev/null
 is "comes back after a reload" "$idle and .cwd == \"$remote\" and (.entries | length) == 3"
 until_ok "cleans up its job folders" "[ -z \"\$(ls '$E/data/jobs')\" ]"

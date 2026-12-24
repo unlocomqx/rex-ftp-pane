@@ -474,7 +474,7 @@ local HELP = {
   { "s", "SSH session in this folder" },
   { "D · P · C", "download all · upload all · compare all" },
   { "t · L", "stop transfers · show log" },
-  { "1 2 3", "sort by column" },
+  { "1 2 3 · ,", "sort by column · settings" },
   { "E · r · ~", "edit host · refresh · host's root folder" },
   { "Esc", "clear marks, then filter, then hosts" },
 }
@@ -544,6 +544,179 @@ local function delete_hosts(st, ids)
   end, nil, "The saved password is removed too. Nothing changes on the server.")
 end
 
+local function open_prompt(st, title, value, done)
+  st.ui.prompt = { title = title, field = rex.tui.field({ text = value or "" }), done = done }
+end
+
+local APPS = { { "zed", "Zed" }, { "code", "VS Code" }, { "cursor", "Cursor" }, { "phpstorm", "PhpStorm" }, { "subl", "Sublime Text" } }
+local EDITORS = { "nvim", "vim", "hx", "nano" }
+
+local function set_opener(st, cmd, split)
+  local ok, err = store.set("open", { cmd = cmd, split = split })
+  if ok then
+    R.status(st, "Files open with " .. (cmd == R.EDITOR and "$EDITOR" or cmd == "open" and "the default Mac app" or cmd) .. (split and " in a split" or ""), "success")
+  else
+    R.status(st, "Couldn't save: " .. tostring(err), "error")
+  end
+end
+
+local function choose_opener(st)
+  local now, items, at = R.opener(), {}, nil
+  local function add(label, cmd, split)
+    local on = now.cmd == cmd and now.split == split
+    push(items, { on and "✓" or "", label, function()
+      set_opener(st, cmd, split)
+    end })
+    at = on and #items or at
+  end
+  local names = {}
+  for _, a in ipairs(APPS) do
+    push(names, a[1])
+  end
+  for _, n in ipairs(EDITORS) do
+    push(names, n)
+  end
+  local have = R.installed(names)
+  add("Default Mac app", "open", false)
+  for _, a in ipairs(APPS) do
+    if have[a[1]] then
+      add(a[2], a[1], false)
+    end
+  end
+  add("$EDITOR in a split", R.EDITOR, true)
+  for _, n in ipairs(EDITORS) do
+    if have[n] then
+      add(n .. " in a split", n, true)
+    end
+  end
+  if not at then
+    add(now.cmd .. (now.split and " in a split" or ""), now.cmd, now.split)
+  end
+  local function other(key, label, split)
+    push(items, { key, label, function()
+      open_prompt(st, split and "Terminal command that opens a file" or "App command that opens a file", now.split == split and now.cmd ~= R.EDITOR and now.cmd or "", function(v)
+        v = U.trim(v)
+        if v ~= "" then
+          set_opener(st, v, split)
+        end
+      end)
+    end })
+  end
+  other("a", "Other app…", false)
+  other("t", "Other terminal command…", true)
+  st.ui.menu = { x = 27, y = 3, items = items, at = at }
+end
+
+local open_settings
+
+local function toggle_setting(key, default)
+  return function(st)
+    local v = store.get(key)
+    if v == nil then
+      v = default
+    end
+    local ok, err = store.set(key, not v)
+    if ok then
+      R.status(st, "Saved", "success")
+    else
+      R.status(st, "Couldn't save: " .. tostring(err), "error")
+    end
+  end
+end
+
+-- To add a setting, add a row: label, hint, value() for display, change(st).
+local SETTINGS = {
+  {
+    label = "Open files with",
+    hint = "The app or terminal editor that opens a file from the server",
+    value = function()
+      local o = R.opener()
+      return (o.cmd == R.EDITOR and "$EDITOR" or o.cmd == "open" and "Default Mac app" or o.cmd) .. (o.split and " in a split" or "")
+    end,
+    change = choose_opener,
+  },
+  {
+    label = "Upload on save",
+    hint = "Whether new hosts start with it on. Change existing hosts with Edit",
+    value = function()
+      return store.get("new_auto") == true and "On for new hosts" or "Off for new hosts"
+    end,
+    change = toggle_setting("new_auto", false),
+  },
+  {
+    label = "Warn before overwriting",
+    hint = "Whether new hosts start with it on. Change existing hosts with Edit",
+    value = function()
+      return store.get("new_guard") ~= false and "On for new hosts" or "Off for new hosts"
+    end,
+    change = toggle_setting("new_guard", true),
+  },
+  {
+    label = "Exclude",
+    hint = "What new hosts skip in sync and upload on save. Comma-separated globs",
+    value = function()
+      local v = store.get("new_exclude") or U.DEFAULT_EXCLUDE
+      return v == "" and "Nothing" or v
+    end,
+    change = function(st)
+      open_prompt(st, "Exclude for new hosts", store.get("new_exclude") or U.DEFAULT_EXCLUDE, function(v)
+        local ok, err = store.set("new_exclude", U.trim(v))
+        if ok then
+          R.status(st, "Saved", "success")
+        else
+          R.status(st, "Couldn't save: " .. tostring(err), "error")
+        end
+      end)
+    end,
+  },
+}
+
+open_settings = function(st)
+  st.settings_at = 1
+  st.screen = "settings"
+  st.msg, st.tone = nil, nil
+end
+
+local function close_settings(st)
+  st.screen = st.conn and "browse" or "hosts"
+end
+
+local function draw_settings(st, frame)
+  frame:print(2, 1, accent("Settings"))
+  local acts = {
+    { "⏎", "Change", function()
+      SETTINGS[st.settings_at].change(st)
+    end, main = true },
+    { "Esc", "Back", function()
+      close_settings(st)
+    end },
+  }
+  for i, item in ipairs(SETTINGS) do
+    local y, on = 2 + i, i == st.settings_at
+    if y <= frame.height - 4 then
+      frame:print(1, y, on and accent("›") or " ", (on and bold or plain)(cells(item.label, 25)), dim(cells(item.value(), frame.width - 27)))
+      hit(st, 1, y, frame.width, 1, function()
+        st.settings_at = i
+        item.change(st)
+      end)
+    end
+  end
+  frame:print(2, frame.height - 3, dim(cells(SETTINGS[st.settings_at].hint, frame.width - 2)))
+  bar(st, frame, frame.height - 1, acts)
+  local msg = st.msg or ""
+  frame:print(2, frame.height, (TONES[st.tone] or dim)(cells(msg:gsub("%c", " "), frame.width - 2)))
+end
+
+local function key_settings(st, key)
+  if key == "esc" or key == "," or key == "backspace" or key == "left" then
+    close_settings(st)
+  elseif key == "enter" or key == "space" or key == "right" then
+    SETTINGS[st.settings_at].change(st)
+  elseif key == "tab" or STEP[key] then
+    st.settings_at = (st.settings_at - 1 + (STEP[key] or 1)) % #SETTINGS + 1
+  end
+end
+
 local function host_actions(st, s, rows)
   local ids = ids_of(s, rows)
   local one = #ids == 1
@@ -563,6 +736,9 @@ local function host_actions(st, s, rows)
     { "x", #ids > 1 and "Delete " .. #ids or "Delete", function()
       delete_hosts(st, ids)
     end, off = #ids == 0 },
+    { ",", "Settings", function()
+      open_settings(st)
+    end },
   }
   return acts
 end
@@ -625,6 +801,8 @@ local function key_hosts(st, key)
     connect(st, s.cursor)
   elseif key == "+" or key == "n" then
     begin_edit(st)
+  elseif key == "," or key == "cmd+," then
+    open_settings(st)
   elseif key == "esc" then
     clear(s)
   elseif key == "x" or key == "delete" or key == "cmd+backspace" then
@@ -657,18 +835,22 @@ begin_edit = function(st, h, copy)
   for _, d in ipairs(FIELDS) do
     local v = h and h[d[1]]
     if d[1] == "exclude" and v == nil then
-      v = U.DEFAULT_EXCLUDE
+      v = not h and store.get("new_exclude") or U.DEFAULT_EXCLUDE
     elseif d[1] == "name" and copy then
       v = (h.name or h.host) .. " copy"
     end
     f[d[1]] = rex.tui.field({ text = v and tostring(v) or "" })
   end
+  local auto, guard = store.get("new_auto"), store.get("new_guard")
+  if h then
+    auto, guard = h.auto, h.guard
+  end
   st.edit = {
     id = h and not copy and h.id or nil,
     proto = h and h.proto or "sftp",
     fields = f,
-    auto = h ~= nil and h.auto == true,
-    guard = h == nil or h.guard ~= false,
+    auto = auto == true,
+    guard = guard ~= false,
     at = h and "name" or "proto",
     back = st.screen,
   }
@@ -1220,10 +1402,6 @@ local function selected(st)
 end
 M.selected = selected
 
-local function open_prompt(st, title, value, done)
-  st.ui.prompt = { title = title, field = rex.tui.field({ text = value or "" }), done = done }
-end
-
 local ACTIONS = {}
 
 local function act(st, name)
@@ -1335,6 +1513,7 @@ ACTIONS.stop = { key = "t", label = "Stop", run = R.stop }
 ACTIONS.help = { key = "?", label = "Keys", run = function(st)
   st.ui.help = true
 end }
+ACTIONS.settings = { key = ",", label = "Settings", run = open_settings }
 ACTIONS.hosts = { key = "Esc", label = "Hosts", run = R.disconnect }
 
 local KEYS = {
@@ -1343,7 +1522,7 @@ local KEYS = {
   y = "copypath", ["cmd+c"] = "copypath", Y = "copycwd", n = "mkfile", N = "mkdir", U = "uploadnew", r = "refresh",
   backspace = "up", left = "up", h = "up", ["~"] = "root", l = "address", [":"] = "address", ["cmd+l"] = "address",
   ["/"] = "filter", ["cmd+f"] = "filter", ["ctrl+f"] = "filter", s = "ssh", E = "edit", D = "down", P = "upall",
-  C = "compare", L = "log", t = "stop", ["?"] = "help", o = "open",
+  C = "compare", L = "log", t = "stop", ["?"] = "help", o = "open", [","] = "settings", ["cmd+,"] = "settings",
 }
 
 local function buttons(st, names, es)
@@ -1380,7 +1559,7 @@ local function draw_browse(st, frame)
   if right ~= "" then
     frame:print_right(1, TONES.pending(" " .. right .. " "))
   end
-  local y = bar(st, frame, 2, buttons(st, { "hosts", "up", "refresh", "root", "address", "filter", "mkfile", "mkdir", "uploadnew", "ssh", "edit", "help" }))
+  local y = bar(st, frame, 2, buttons(st, { "hosts", "up", "refresh", "root", "address", "filter", "mkfile", "mkdir", "uploadnew", "ssh", "edit", "settings", "help" }))
 
   local bottom = buttons(st, { "open", "download", "upload", "openlocal", "diff", "rename", "delete", "copypath" }, es)
   local sync = buttons(st, mapped and { "down", "upall", "compare", "log" } or { "log" })
@@ -1498,6 +1677,8 @@ function M.draw(st, frame)
     draw_edit(st, frame)
   elseif st.screen == "pick" and st.pick then
     draw_pick(st, frame)
+  elseif st.screen == "settings" then
+    draw_settings(st, frame)
   elseif st.screen == "browse" and st.conn then
     draw_browse(st, frame)
   else
@@ -1523,6 +1704,12 @@ local function key_menu(st, key)
     m.items[m.at][3]()
   else
     st.ui.menu = nil
+    for _, it in ipairs(m.items) do
+      if it[1] == key then
+        it[3]()
+        return
+      end
+    end
   end
 end
 
@@ -1565,6 +1752,8 @@ function M.key(st, ev)
     key_edit(st, key, ev)
   elseif st.screen == "pick" then
     key_pick(st, key)
+  elseif st.screen == "settings" then
+    key_settings(st, key)
   elseif st.screen == "browse" then
     key_browse(st, key)
   else

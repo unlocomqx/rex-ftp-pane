@@ -402,23 +402,55 @@ local function split_run(st, command, direction, interactive)
   return true
 end
 
-local function open_file(st, path)
+M.EDITOR = "${VISUAL:-${EDITOR:-vi}}"
+
+-- How files open: a shell command that gets the path as its last argument, run
+-- in a split or not. The panel's setting wins over `open` in init.lua.
+function M.opener()
+  local saved = store.get("open")
+  if type(saved) == "table" and type(saved.cmd) == "string" then
+    return saved
+  end
   local open = (rex.settings or {}).open
   if type(open) == "table" and #open > 0 then
-    local argv = {}
-    for _, a in ipairs(open) do
-      push(argv, a)
+    if #open == 1 and open[1]:find("^[%w_./-]+$") then
+      return { cmd = open[1], split = false }
     end
-    push(argv, path)
-    local r, err = rex.exec(argv, { timeout = 10, env = { PATH = rex.exec.login_path() } })
-    if not r or not r.ok then
-      local why = not r and tostring(err) or (r.stderr:match("[^\r\n]+") or "exit " .. r.code)
-      status(st, "Can't open with " .. open[1] .. ": " .. why, "error")
-      return false
+    local words = {}
+    for _, w in ipairs(open) do
+      push(words, U.sq(w))
     end
-    return true
+    return { cmd = table.concat(words, " "), split = false }
   end
-  return split_run(st, { "/bin/sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "sh", path }, "horizontal", true)
+  return { cmd = M.EDITOR, split = true }
+end
+
+-- Which of `names` are installed, as a set.
+function M.installed(names)
+  local argv = { "/bin/sh", "-c", 'for c; do command -v "$c" >/dev/null && echo "$c"; done; :', "sh" }
+  for _, n in ipairs(names) do
+    push(argv, n)
+  end
+  local r = rex.exec(argv, { timeout = 5, env = { PATH = rex.exec.login_path() } })
+  local out = {}
+  for n in ((r and r.stdout) or ""):gmatch("[^\n]+") do
+    out[n] = true
+  end
+  return out
+end
+
+local function open_file(st, path)
+  local o = M.opener()
+  if o.split then
+    return split_run(st, { "/bin/sh", "-c", "exec " .. o.cmd .. ' "$1"', "sh", path }, "horizontal", true)
+  end
+  local r, err = rex.exec({ "/bin/sh", "-c", o.cmd .. ' "$1"', "sh", path }, { timeout = 10, env = { PATH = rex.exec.login_path() } })
+  if not r or not r.ok then
+    local why = not r and tostring(err) or (r.timed_out and "it didn't return; for a terminal editor, choose one that opens in a split") or (r.stderr:match("[^\r\n]+") or "exit " .. r.code)
+    status(st, "Can't open with " .. o.cmd .. ": " .. why, "error")
+    return false
+  end
+  return true
 end
 
 function M.download(st, es, open_after)

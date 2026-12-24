@@ -52,15 +52,18 @@ To open it with a key, add this to `init.lua`:
 rex.bind("cmd+shift+u", "ftp_open_panel")
 ```
 
-### Options
+### Settings
+
+Press `,` in the panel:
+
+- **Open files with**: the Mac's default app, an installed editor, or your own command, in its own window or in a split. At first, `$VISUAL`, `$EDITOR` or `vi` in a split
+- **Upload on save**, **Warn before overwriting** and **Exclude**: what new hosts start with
+
+To set what opens files in `init.lua` instead (a choice made in the panel wins):
 
 ```lua
-require("rex_ftp_pane").setup({
-  open = { "zed" }, -- program that opens files; the path is added at the end
-})
+require("rex_ftp_pane").setup({ open = { "zed" } })
 ```
-
-Without `open`, files open in `$VISUAL`, `$EDITOR` or `vi` in a split. Use `open` for editors with their own window.
 
 ## Keys
 
@@ -84,6 +87,7 @@ Press `?` in the panel for this list. Everything also works with the mouse: clic
 | `D`, `P`, `C` | Download all, upload all, compare both ways |
 | `t`, `L` | Stop transfers, show the log |
 | `1` `2` `3` | Sort by name, size, modified |
+| `,` | Settings |
 | `E`, `r`, `~` | Edit host, refresh, host's remote folder |
 | Esc | Clear marks, then the filter, then back to hosts |
 
@@ -91,6 +95,7 @@ Press `?` in the panel for this list. Everything also works with the mouse: clic
 | --- | --- |
 | Return, `+` | Connect, add |
 | `E`, `D`, `x` | Edit, duplicate, delete |
+| `,` | Settings |
 
 ## Scripting
 
