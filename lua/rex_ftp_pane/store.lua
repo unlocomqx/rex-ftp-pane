@@ -93,8 +93,8 @@ function M.parse_password(text)
   return text:match('password: "(.*)"')
 end
 
-local function read_secret(service, id)
-  local r = rex.exec({ SECURITY, "find-generic-password", "-s", service, "-a", id, "-g" }, { stdout = false, timeout = 25 })
+local function read_secret(id)
+  local r = rex.exec({ SECURITY, "find-generic-password", "-s", M.service, "-a", id, "-g" }, { stdout = false, timeout = 25 })
   if r and r.ok then
     return M.parse_password(r.stderr or "")
   end
@@ -103,7 +103,7 @@ end
 
 function M.password(id)
   if cache[id] == nil then
-    cache[id] = read_secret(M.service, id) or ""
+    cache[id] = read_secret(id) or ""
   end
   return cache[id]
 end
@@ -128,7 +128,7 @@ function M.set_password(id, label, pw)
   if not r then
     return false, tostring(err)
   end
-  if not r.ok or read_secret(M.service, id) ~= pw then
+  if not r.ok or read_secret(id) ~= pw then
     return false, "Could not save the password in the Keychain"
   end
   return true
@@ -137,39 +137,6 @@ end
 function M.forget_password(id)
   M.set_password(id, "", "")
   cache[id] = nil
-end
-
--- Hosts saved by the Tern version of this plugin, with their passwords.
-local TERN = U.home() .. "/Library/Application Support/Tern/plugin-data/ftp-pane/kv.json"
-
-local importable = M.exists(TERN)
-
-function M.can_import()
-  return importable
-end
-
-function M.import_tern()
-  local text, err = rex.fs.read(TERN)
-  local kv = text and rex.json.decode(text)
-  if type(kv) ~= "table" or type(kv.hosts) ~= "table" then
-    return nil, "Can't read Tern's hosts" .. (err and ": " .. err or "")
-  end
-  local hosts, n, failed = M.hosts(), 0, 0
-  for _, h in ipairs(kv.hosts) do
-    if type(h) == "table" and h.id and h.host and not M.find(h.id) then
-      hosts[#hosts + 1] = h
-      n = n + 1
-      local pw = read_secret("tern-ftp-pane", h.id)
-      if pw and pw ~= "" and not M.set_password(h.id, h.name or h.host, pw) then
-        failed = failed + 1
-      end
-    end
-  end
-  local ok, werr = M.save_hosts(hosts)
-  if not ok then
-    return nil, tostring(werr)
-  end
-  return n, failed
 end
 
 return M

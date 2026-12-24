@@ -544,17 +544,6 @@ local function delete_hosts(st, ids)
   end, nil, "The saved password is removed too. Nothing changes on the server.")
 end
 
-local function import_hosts(st)
-  local n, failed = store.import_tern()
-  if not n then
-    R.status(st, failed, "error")
-  elseif failed > 0 then
-    R.status(st, "Imported " .. U.plural(n, "host", "hosts") .. "; " .. failed .. " passwords couldn't be saved", "warning")
-  else
-    R.status(st, n == 0 and "No new hosts in Tern" or "Imported " .. U.plural(n, "host", "hosts") .. " from Tern", "success")
-  end
-end
-
 local function host_actions(st, s, rows)
   local ids = ids_of(s, rows)
   local one = #ids == 1
@@ -575,11 +564,6 @@ local function host_actions(st, s, rows)
       delete_hosts(st, ids)
     end, off = #ids == 0 },
   }
-  if store.can_import() then
-    push(acts, { "i", "Import from Tern", function()
-      import_hosts(st)
-    end })
-  end
   return acts
 end
 
@@ -641,8 +625,6 @@ local function key_hosts(st, key)
     connect(st, s.cursor)
   elseif key == "+" or key == "n" then
     begin_edit(st)
-  elseif key == "i" and store.can_import() then
-    import_hosts(st)
   elseif key == "esc" then
     clear(s)
   elseif key == "x" or key == "delete" or key == "cmd+backspace" then

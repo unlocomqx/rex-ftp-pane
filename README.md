@@ -27,7 +27,6 @@ A side panel for SFTP, FTP and FTPS in the [Rex](https://www.superlogical.com/re
 - Warns before an upload replaces a file that changed on the server since you had it
 - Transfers show progress and can be stopped. A stopped download never replaces your local copy
 - SSH session in the open folder (SFTP hosts)
-- Imports hosts and passwords from the Tern version (`i` in the host list)
 
 ## Install
 
@@ -92,7 +91,6 @@ Press `?` in the panel for this list. Everything also works with the mouse: clic
 | --- | --- |
 | Return, `+` | Connect, add |
 | `E`, `D`, `x` | Edit, duplicate, delete |
-| `i` | Import from Tern |
 
 ## Scripting
 
