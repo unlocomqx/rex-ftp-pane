@@ -29,7 +29,9 @@ local status = M.status
 
 local function log(st, text)
   for l in text:gmatch("[^\r\n]+") do
-    push(st.log, l)
+    if not l:find("^%s*%d+%s+<%-?%d+>%s") then
+      push(st.log, l)
+    end
   end
   while #st.log > 300 do
     table.remove(st.log, 1)
@@ -305,7 +307,27 @@ local function known_put(h, recs)
   store.set("known:" .. h.id, k)
 end
 
-local STAT = 'cls -1d --classify -s --block-size=1 --date "--time-style=+<%s>"'
+local STAT = 'recls -1d --classify -s --block-size=1 --date "--time-style=+<%s>"'
+
+local function parse_stat(text)
+  local out = {}
+  for line in text:gmatch("[^\n]+") do
+    local size, t, name = line:match("^%s*(%d+)%s+<(%-?%d+)>%s(.+)$")
+    if size then
+      out[(name:gsub("[@*=|]$", ""))] = { s = tonumber(size), t = tonumber(t) }
+    end
+  end
+  return out
+end
+
+-- Uploads one file and prints how it looks on the server. Both run in one
+-- session: looking later could take someone else's change for this upload.
+local function put_cmds(cmds, from, to)
+  push(cmds, "put " .. q(from) .. " -o " .. qp(to))
+  push(cmds, "set cmd:fail-exit no")
+  push(cmds, STAT .. " " .. qp(to))
+  push(cmds, "set cmd:fail-exit yes")
+end
 
 local function remote_stat(st, h, paths, cb)
   local args = {}
@@ -313,31 +335,8 @@ local function remote_stat(st, h, paths, cb)
     push(args, qp(p))
   end
   lftp.run(st, h, store.password(h.id), { "set cmd:fail-exit no", STAT .. " " .. table.concat(args, " ") }, LIST_TIMEOUT, function(r)
-    local out = {}
-    for line in r.out:gmatch("[^\n]+") do
-      local size, t, name = line:match("^%s*(%d+)%s+<(%-?%d+)>%s(.+)$")
-      if size then
-        out[(name:gsub("[@*=|]$", ""))] = { s = tonumber(size), t = tonumber(t) }
-      end
-    end
-    cb(out, r)
+    cb(parse_stat(r.out), r)
   end)
-end
-
-local function remember(st, h, remotes)
-  if #remotes > 0 then
-    remote_stat(st, h, remotes, function(now)
-      known_put(h, now)
-    end)
-  end
-end
-
-local function remotes_of(pairs_)
-  local out = {}
-  for _, p in ipairs(pairs_) do
-    push(out, p[2])
-  end
-  return out
 end
 
 -- Runs `go` unless a file in `pairs_` changed on the server since you last
@@ -510,7 +509,7 @@ local function upload_cmds(pairs_)
   push(cmds, "set cmd:fail-exit yes")
   for _, p in ipairs(pairs_) do
     push(cmds, "echo " .. q("Transferring file `" .. basename(p[2]) .. "'"))
-    push(cmds, "put " .. q(p[1]) .. " -o " .. qp(p[2]))
+    put_cmds(cmds, p[1], p[2])
   end
   return cmds
 end
@@ -523,9 +522,7 @@ local function send(st, label, pairs_, folders)
     push(cmds, "mirror -R --verbose=1 " .. M.exclude_args(c.h) .. " " .. q(f[1]) .. " " .. qp(f[2]))
   end
   job(st, label, cmds, XFER_TIMEOUT, function(r)
-    if r.ok then
-      remember(st, c.h, remotes_of(pairs_))
-    end
+    known_put(c.h, parse_stat(r.out))
     relist(st, c)
   end, {})
 end
@@ -719,9 +716,11 @@ function M.make_file(st, name)
   local empty = store.dir .. "/empty"
   rex.fs.write(empty, "")
   local remote = join(c.cwd, name)
-  job(st, "Creating " .. name, { "put " .. q(empty) .. " -o " .. qp(remote) }, LIST_TIMEOUT, function(r)
+  local cmds = { "set cmd:fail-exit yes" }
+  put_cmds(cmds, empty, remote)
+  job(st, "Creating " .. name, cmds, LIST_TIMEOUT, function(r)
+    known_put(c.h, parse_stat(r.out))
     if r.ok and alive(st, c) then
-      remember(st, c.h, { remote })
       M.download(st, { { name = name, kind = "file" } }, true)
     end
     relist(st, c)
@@ -918,8 +917,8 @@ local function watch(st, c)
       log(st, "Upload on save: " .. table.concat(names, ", "))
       job(st, "Uploading " .. what, upload_cmds(todo), XFER_TIMEOUT, function(res)
         c.pushing = false
+        known_put(h, parse_stat(res.out))
         if res.ok then
-          remember(st, h, remotes_of(todo))
           status(st, "Uploaded " .. what, "success")
         end
       end, {})

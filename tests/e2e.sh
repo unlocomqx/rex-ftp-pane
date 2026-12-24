@@ -78,7 +78,6 @@ is "opened" "$idle"
 echo edited >"$E/local/a.txt"
 until_ok "uploads on save" "docker exec $name grep -q edited /home/demo$remote/a.txt"
 is "upload finished" "$idle and (.message | startswith(\"Uploaded\"))"
-sleep 1
 
 box "echo changed-on-server > a.txt"
 echo mine >"$E/local/a.txt"
@@ -111,6 +110,6 @@ until_ok "downloads all" "[ -f '$E/local/sub/d.txt' ] && [ -f '$E/local/b c.txt'
 is "download finished" "$idle"
 r config reload >/dev/null
 is "comes back after a reload" "$idle and .cwd == \"$remote\" and (.entries | length) == 3"
-[ -z "$(ls "$E/data/jobs")" ] || fail "job folders left behind"
+until_ok "cleans up its job folders" "[ -z \"\$(ls '$E/data/jobs')\" ]"
 if grep -E 'level=(WARN|ERROR)' "$E/server.log"; then fail "plugin warnings in the server log"; fi
 echo "all passed"
